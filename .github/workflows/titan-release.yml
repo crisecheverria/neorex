@@ -1,0 +1,36 @@
+name: titan-release
+
+# The build titan.nvim downloads. Push a tag like titan-v0.3.2 (upstream's
+# version, then -1, -2 for changes of this fork's own) on the titan branch.
+# Upstream's release.yml signs with its author's key; this builds the same
+# files, with checksums and no signature.
+on:
+  push:
+    tags: ["titan-v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.0
+      - name: Test
+        run: zig build test -Doptimize=ReleaseSafe
+      - name: Build
+        run: |
+          mkdir -p dist
+          for target in x86_64-linux-musl aarch64-linux-musl x86_64-macos aarch64-macos; do
+            name="neorex-${target%-musl}"
+            zig build -Dtarget="$target" -Doptimize=ReleaseSafe -Dstrip --prefix "stage/$name"
+            cp LICENSE README.md "stage/$name/"
+            tar -C stage -czf "dist/$name.tar.gz" "$name"
+          done
+          (cd dist && sha256sum neorex-*.tar.gz > checksums.txt)
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes "neorex as titan.nvim uses it, built from the titan branch."
+        env:
+          GH_TOKEN: ${{ github.token }}
