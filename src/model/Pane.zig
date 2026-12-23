@@ -4,7 +4,7 @@
 
 const std = @import("std");
 const ids = @import("rex").ids;
-const FloatGroups = @import("screen").FloatGroups;
+const nvim_ui = @import("nvim_ui");
 
 const Pane = @This();
 
@@ -46,7 +46,7 @@ pub const startup_id = 0;
 pub const NeovimWindowHandle = i64;
 
 pub const Layer = struct {
-    group: FloatGroups.Group,
+    group: nvim_ui.FloatGroups.Group,
     /// Rex's id for it, once made.
     id: ?ids.Layer = null,
     /// The refit request its floats wait on: not drawn until Neovim answers,
@@ -55,13 +55,15 @@ pub const Layer = struct {
     /// Where it sits in the window, as fractions: x, y, w, h. What we asked
     /// for, until the user moves it.
     bounds: [4]f64 = .{ 0, 0, 0, 0 },
-    /// The group's box when it was last refitted or asked to be. Its floats
-    /// are fitted again only when they move off it on their own, as
-    /// which-key's do on every key: so a refit that lands short, or floats
-    /// that can't be refitted, as Telescope's, are never asked again and again.
+    /// The group's box when the pane last followed or refitted its floats.
+    /// The pane reacts again only when the floats move off this box on
+    /// their own, as which-key's do on every key. This way a refit that
+    /// lands short, or floats that can't be refitted, such as Telescope's,
+    /// don't cause the same request again and again.
     settled: [4]i64 = .{ 0, 0, 0, 0 },
-    /// The user moved or resized it in Rex: its size is theirs, and its
-    /// floats asking for another are refused, fitted back to it instead.
+    /// Whether the user has moved or resized the layer in Rex. If so, its
+    /// size is theirs. Neorex has given up its block, stops resizing it, and
+    /// fits the floats to the pane instead.
     user_placed: bool = false,
     /// Moves or resizes we asked Rex for, its making included, not answered
     /// yet: views until then may show its bounds from before, which aren't
@@ -83,7 +85,7 @@ pub fn fromNeovimWindow(id: u32, window_handle: NeovimWindowHandle) Pane {
 }
 
 /// A Rex floating pane for a group of floats.
-pub fn fromGroup(id: u32, group: FloatGroups.Group) Pane {
+pub fn fromGroup(id: u32, group: nvim_ui.FloatGroups.Group) Pane {
     return .{ .id = id, .layer = .{ .group = group } };
 }
 
@@ -95,6 +97,12 @@ pub fn startup(block: ?ids.Block) Pane {
 /// Whether the pane's helper has connected, so the pane has a terminal.
 pub fn connected(self: Pane) bool {
     return self.terminal_size != null;
+}
+
+/// The grid showing the pane's window, if it has one yet.
+pub fn grid(self: *const Pane, grids: *const nvim_ui.Grids) ?u32 {
+    const win = self.neovim_window_handle orelse return null;
+    return grids.gridOf(win);
 }
 
 /// The size of the Neovim window that fills the pane, as columns and rows.

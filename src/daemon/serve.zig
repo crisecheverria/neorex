@@ -8,7 +8,7 @@ const net = std.Io.net;
 const Loop = @import("loop.zig").Loop;
 const Daemon = @import("Daemon.zig");
 const Surface = @import("Surface.zig");
-const pane = @import("pane_helper.zig");
+const host = @import("handoff").host;
 
 const rex = @import("rex");
 const nvim = @import("nvim");
@@ -91,7 +91,7 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, base: []const u8, nvim_args: []co
     // Neovim makes its socket a moment after it starts. Keep trying for up
     // to 2 s, but stop as soon as Neovim exits.
     var nvim_client = for (0..200) |_| {
-        if (nvim.Nvim.connect(io, nvim_sock, &nvim_buf)) |client| break client else |_| {}
+        if (nvim.Client.connect(io, nvim_sock, &nvim_buf)) |client| break client else |_| {}
         var wait_status: c_int = 0;
         if (std.c.waitpid(child.id.?, &wait_status, std.c.W.NOHANG) > 0) {
             nvim_running = false;
@@ -120,7 +120,7 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, base: []const u8, nvim_args: []co
     defer if (launch_owned) launch_surface.destroy(gpa, io, true);
 
     var rex_buf: [16 * 1024]u8 = undefined;
-    var rex_client: rex.Client = try .connect(gpa, io, rex_url, &rex_buf);
+    var rex_client: rex.Client = try .connect(gpa, io, rex_url, .{ .name = "neorex" }, &rex_buf);
     defer rex_client.deinit(gpa);
 
     var loop: Loop = try .init();
@@ -159,7 +159,7 @@ fn env(name: [*:0]const u8) ?[]const u8 {
 fn takePane(gpa: std.mem.Allocator, io: std.Io, server: *net.Server) !*Surface {
     var fds = [_]std.c.pollfd{.{ .fd = server.socket.handle, .events = std.c.POLL.IN, .revents = 0 }};
     if ((std.posix.poll(&fds, 5000) catch 0) == 0) return error.NoPane;
-    const hello = try pane.acceptHello(server, io);
+    const hello = try host.accept(server, io);
     errdefer hello.close(io);
     return Surface.create(gpa, hello.stream, hello.tty);
 }
